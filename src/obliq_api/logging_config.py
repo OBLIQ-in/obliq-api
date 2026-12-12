@@ -16,11 +16,39 @@ can parse them directly.
 from __future__ import annotations
 
 import logging
+import re
 import sys
+from collections.abc import MutableMapping
+from typing import Any
 
 import structlog
 
 from obliq_api.config import get_settings
+
+_SENSITIVE_PATTERNS = [
+    (re.compile(r"Bearer\s+[A-Za-z0-9._-]+", re.IGNORECASE), "Bearer [REDACTED]"),
+    (re.compile(r"obliq_(?:live|internal)_[A-Za-z0-9_-]+"), "[REDACTED_API_KEY]"),
+    (re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"), "[REDACTED_JWT]"),
+]
+
+
+def _redact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        for pattern, replacement in _SENSITIVE_PATTERNS:
+            value = pattern.sub(replacement, value)
+        return value
+    if isinstance(value, dict):
+        return {k: _redact_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(v) for v in value]
+    return value
+
+
+def redact_sensitive_data(
+    _logger: Any, _method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Scrub API keys, Bearer tokens, and JWTs from structured log events."""
+    return {k: _redact_value(v) for k, v in event_dict.items()}
 
 
 def configure_logging() -> None:
@@ -35,6 +63,7 @@ def configure_logging() -> None:
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
+        redact_sensitive_data,
     ]
 
     if use_json:

@@ -75,7 +75,8 @@ class RedisJobStore(JobStore):
         if current is None:
             return
         current.update(updates)
-        await self.create_job(job_id, current, ttl=ttl)
+        effective_ttl = ttl if ttl is not None else settings.job_result_ttl_seconds * 2
+        await self.create_job(job_id, current, ttl=effective_ttl)
 
     async def set_result(
         self,

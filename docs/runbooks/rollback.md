@@ -3,6 +3,8 @@
 ## 1. Overview
 This runbook defines the emergency operational procedure to roll back an unhealthy deployment on Hugging Face Spaces or container platforms when post-deploy smoke verification fails or production incidents arise.
 
+Related operational guides: [Release Runbook](./release.md) · [Incident Runbook](./incident.md) · [Credit Operations](./credit-operations.md)
+
 ---
 
 ## 2. When to Roll Back vs Fix Forward
