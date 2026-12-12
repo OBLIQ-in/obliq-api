@@ -20,7 +20,7 @@ from obliq_api.models.usage_record import UsageRecord
 from obliq_api.observability import record_ocr_metrics
 from obliq_api.protocols import JobStore, OCREngine
 from obliq_api.services.credits import CreditService
-from obliq_api.services.storage import save_upload_temporarily
+from obliq_api.services.storage import TEMP_WORK_PREFIX, save_upload_temporarily
 
 settings = get_settings()
 log = structlog.get_logger(__name__)
@@ -68,57 +68,61 @@ class JobService:
             # must commit here — otherwise the reservation is invisible to it.
             await self.session.commit()
 
-            # Persist a copy for the background task
-            fd, work_name = tempfile.mkstemp(suffix=tmp_path.suffix)
+            # Persist a unique copy for the background task
             import os
 
+            fd, work_name = tempfile.mkstemp(prefix=TEMP_WORK_PREFIX, suffix=tmp_path.suffix)
             os.close(fd)
             work_path = Path(work_name)
-            shutil.copy2(tmp_path, work_path)
+            try:
+                shutil.copy2(tmp_path, work_path)
 
-            payload = {
-                "id": str(job_id),
-                "status": "queued",
-                "organisation_id": str(organisation_id),
-                "api_key_id": str(api_key_id) if api_key_id else None,
-                "is_internal": is_internal,
-                "estimated_pages": estimated_pages,
-                "reserved_credits": reserved,
-                "request_id": request_id,
-                "created_at": now,
-                "updated_at": now,
-            }
-            await self.job_store.create_job(
-                job_id,
-                payload,
-                ttl=settings.job_result_ttl_seconds * 2,
-            )
+                payload = {
+                    "id": str(job_id),
+                    "status": "queued",
+                    "organisation_id": str(organisation_id),
+                    "api_key_id": str(api_key_id) if api_key_id else None,
+                    "is_internal": is_internal,
+                    "estimated_pages": estimated_pages,
+                    "reserved_credits": reserved,
+                    "request_id": request_id,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+                await self.job_store.create_job(
+                    job_id,
+                    payload,
+                    ttl=settings.job_result_ttl_seconds * 2,
+                )
 
-            log.info(
-                "job.queued",
-                job_id=str(job_id),
-                org=str(organisation_id),
-                estimated_pages=estimated_pages,
-                file_size_bytes=size,
-                request_id=request_id,
-            )
-
-            # Fire background task. It opens its own DB session so it is
-            # completely decoupled from this HTTP request's session lifecycle.
-            asyncio.create_task(
-                _process_job(
-                    job_store=self.job_store,
-                    ocr_engine=self.ocr,
-                    job_id=job_id,
-                    file_path=work_path,
-                    organisation_id=organisation_id,
-                    api_key_id=api_key_id,
-                    is_internal=is_internal,
-                    reserved=reserved,
+                log.info(
+                    "job.queued",
+                    job_id=str(job_id),
+                    org=str(organisation_id),
                     estimated_pages=estimated_pages,
+                    file_size_bytes=size,
                     request_id=request_id,
                 )
-            )
+
+                # Fire background task. It opens its own DB session so it is
+                # completely decoupled from this HTTP request's session lifecycle.
+                asyncio.create_task(
+                    _process_job(
+                        job_store=self.job_store,
+                        ocr_engine=self.ocr,
+                        job_id=job_id,
+                        file_path=work_path,
+                        organisation_id=organisation_id,
+                        api_key_id=api_key_id,
+                        is_internal=is_internal,
+                        reserved=reserved,
+                        estimated_pages=estimated_pages,
+                        request_id=request_id,
+                    )
+                )
+            except Exception:
+                work_path.unlink(missing_ok=True)
+                raise
 
         return payload
 
@@ -245,9 +249,18 @@ async def _process_job(
             )
 
         except Exception as exc:
+            is_timeout = isinstance(exc, TimeoutError)
             error_code = "processing_error"
+            safe_error_message = (
+                "OCR processing timed out" if is_timeout else "OCR processing failed"
+            )
             final_status = "failed"
-            bound_log.error("job.failed", error=str(exc), exc_info=True)
+            # Never log raw exception strings or tracebacks that may contain extracted text or paths
+            bound_log.error(
+                "job.failed",
+                error_type=type(exc).__name__,
+                timed_out=is_timeout,
+            )
 
             try:
                 await credits.refund(
@@ -257,14 +270,14 @@ async def _process_job(
                     is_internal=is_internal,
                 )
             except Exception as refund_exc:
-                bound_log.error("job.refund_failed", error=str(refund_exc))
+                bound_log.error("job.refund_failed", error_type=type(refund_exc).__name__)
 
             await job_store.update_job(
                 job_id,
                 {
                     "status": "failed",
                     "error_code": error_code,
-                    "error_message": str(exc)[:200],
+                    "error_message": safe_error_message,
                     "updated_at": datetime.now(UTC).isoformat(),
                 },
             )
@@ -302,5 +315,5 @@ async def _process_job(
             try:
                 await db.commit()
             except Exception as commit_exc:
-                bound_log.error("job.usage_record_failed", error=str(commit_exc))
+                bound_log.error("job.usage_record_failed", error_type=type(commit_exc).__name__)
                 await db.rollback()

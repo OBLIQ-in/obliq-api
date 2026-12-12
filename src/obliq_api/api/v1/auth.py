@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,17 +18,32 @@ from obliq_api.schemas.auth import (
     TokenResponse,
     UserPublic,
 )
+from obliq_api.schemas.common import ErrorResponse
 from obliq_api.services.credits import CreditService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
 
+_AUTH_401: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorResponse, "description": "Invalid or expired credentials"}
+}
+_REG_422: dict[int | str, dict[str, Any]] = {
+    422: {"model": ErrorResponse, "description": "Email already registered or invalid payload"}
+}
 
-@router.post("/register", response_model=TokenResponse, status_code=201)
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=201,
+    summary="Register organisation & owner",
+    responses=_REG_422,
+)
 async def register(
     body: RegisterRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    """Create a new organisation with 10,000 starting credits and an owner user, returning JWT tokens."""
     # Check existing email
     existing = await db.execute(select(User).where(User.email == body.email))
     if existing.scalar_one_or_none():
@@ -66,11 +83,17 @@ async def register(
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    summary="Authenticate and obtain JWT tokens",
+    responses=_AUTH_401,
+)
 async def login(
     body: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    """Exchange user email and password for a short-lived access JWT and refresh token."""
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
     if (
@@ -94,11 +117,17 @@ async def login(
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post(
+    "/refresh",
+    response_model=TokenResponse,
+    summary="Refresh access JWT",
+    responses=_AUTH_401,
+)
 async def refresh(
     body: RefreshRequest,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    """Issue a new access and refresh token pair from a valid refresh JWT."""
     payload = decode_token(body.refresh_token)
     if payload.get("type") != "refresh":
         raise AuthenticationError("Invalid token type")
