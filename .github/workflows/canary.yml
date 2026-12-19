@@ -2,8 +2,8 @@ name: Accuracy & Latency Canary
 
 on:
   schedule:
-    # Run once daily at 12:00 AM midnight UTC
-    - cron: "0 0 * * *"
+    # Run once monthly on the 1st at 12:00 AM midnight UTC
+    - cron: "0 0 1 * *"
   workflow_dispatch:
 
 permissions:
