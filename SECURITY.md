@@ -48,3 +48,9 @@ We specifically encourage auditing and review in the following areas:
 - **Tenant & Organization Isolation**: Ensuring document parsing jobs, cached results, and database records cannot be accessed across organization boundaries.
 - **Payload & Memory Confidentiality**: Proper sanitization and ephemeral storage handling of uploaded client PDFs and images in memory/disk.
 - **Rate Limiting & Denial of Service**: Resilience of CPU/GPU extraction workers against decompression bombs or malformed PDF payloads.
+
+## Data Privacy & Retention Policy
+
+For full details on the ephemeral document lifecycle, temporary file guarantees, log/trace PII redaction rules, Redis result TTLs, Neon account/usage retention, account deletion, and data residency requirements, see:
+
+- [Data Privacy, Document Lifecycle & Retention Policy](docs/security/data-privacy-and-retention.md)

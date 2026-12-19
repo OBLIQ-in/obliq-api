@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Generic, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 T = TypeVar("T")
 
@@ -16,17 +16,56 @@ class ErrorDetail(BaseModel):
 
 
 class ErrorResponse(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "error": {
+                    "code": "insufficient_credits",
+                    "message": "Not enough credits to process this request",
+                    "retryable": False,
+                    "details": {"remaining_credits": 0},
+                    "request_id": "7f3c9f10-4b2a-4d2e-9a1b-8c4f1d2e3a4b",
+                }
+            }
+        }
+    )
+
     error: ErrorDetail
 
 
 class HealthResponse(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"example": {"status": "ok", "version": "0.1.0"}})
+
     status: str
     version: str = "0.1.0"
 
 
 class ReadyResponse(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "status": "ok",
+                "checks": {"database": True, "job_store": True, "ocr_engine": True},
+            }
+        }
+    )
+
     status: str
     checks: dict[str, bool]
+
+
+class JobCreatedResponse(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "id": "b55433be-948b-4929-91e7-a04b93d859d7",
+                "status": "queued",
+            }
+        }
+    )
+
+    id: UUID
+    status: str
 
 
 class PageResult(BaseModel):
@@ -45,6 +84,32 @@ class PageResult(BaseModel):
 
 
 class OCRResult(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "job_id": "b55433be-948b-4929-91e7-a04b93d859d7",
+                "page_count": 1,
+                "status": "succeeded",
+                "processing_time_ms": 182,
+                "device": "cpu",
+                "pages": [
+                    {
+                        "page_number": 1,
+                        "text": "TAX INVOICE #INV-2026-0042 ...",
+                        "confidence": 0.98,
+                        "status": "ok",
+                        "method": "text_layer",
+                        "reason": "native digital text",
+                        "n_chars": 412,
+                        "seconds": 0.14,
+                        "bounding_boxes": None,
+                        "error": None,
+                    }
+                ],
+            }
+        }
+    )
+
     job_id: UUID | None = None
     page_count: int
     pages: list[PageResult]
@@ -54,6 +119,20 @@ class OCRResult(BaseModel):
 
 
 class JobStatusResponse(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "id": "b55433be-948b-4929-91e7-a04b93d859d7",
+                "status": "succeeded",
+                "page_count": 2,
+                "created_at": "2026-11-17T12:00:00Z",
+                "updated_at": "2026-11-17T12:00:02Z",
+                "error_code": None,
+                "error_message": None,
+            }
+        }
+    )
+
     id: UUID
     status: str  # queued | processing | succeeded | failed | expired
     page_count: int | None = None
